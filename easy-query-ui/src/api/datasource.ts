@@ -1,5 +1,5 @@
 import request from './request';
-import type { DataSource, Response } from '../types';
+import type { ConnectionTestResult, DataSource, Response } from '../types';
 
 export default {
   // 获取所有数据源
@@ -26,7 +26,11 @@ export default {
   deleteDataSourceById(id: number): Promise<Response<void>> {
     return request.delete(`/data-sources/${id}`);
   },
-  // 测试数据源连接（返回最新连接状态）
+  // 用表单配置测试连接（数据源可能尚未保存；编辑场景传 id，密码留空则用库中密码）
+  testConnectionByConfig(payload: DataSource): Promise<Response<ConnectionTestResult>> {
+    return request.post('/data-sources/test-connection', payload);
+  },
+  // 检测已保存数据源的连接（刷新并返回最新连接状态）
   testConnection(id: number): Promise<Response<DataSource>> {
     return request.post(`/data-sources/${id}/test-connection`);
   },

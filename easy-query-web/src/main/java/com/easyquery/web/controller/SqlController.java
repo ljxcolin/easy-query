@@ -29,15 +29,6 @@ public class SqlController extends BaseController {
     private DataSourceService dataSourceService;
 
     /**
-     * 获取当前登录用户 ID
-     * @return 用户 ID
-     */
-    private Long currentUserId() {
-        LoginUser loginUser = UserContext.get();
-        return loginUser == null ? null : loginUser.userId();
-    }
-
-    /**
      * 校验请求中的数据源是否属于当前用户
      * @param dataSourceId 数据源 ID
      * @return 校验失败时返回错误响应，通过则返回 null

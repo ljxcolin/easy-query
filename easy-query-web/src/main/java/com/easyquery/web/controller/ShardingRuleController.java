@@ -34,15 +34,6 @@ public class ShardingRuleController extends BaseController {
     private DataSourceLoader dataSourceLoader;
 
     /**
-     * 获取当前登录用户 ID
-     * @return 用户 ID
-     */
-    private Long currentUserId() {
-        LoginUser loginUser = UserContext.get();
-        return loginUser == null ? null : loginUser.userId();
-    }
-
-    /**
      * 判断分片规则是否属于当前用户
      * @param rule 分片规则实体
      * @return 是否归属当前用户

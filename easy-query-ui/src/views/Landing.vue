@@ -8,9 +8,9 @@
           <span class="text-lg font-semibold tracking-wide text-white">EasyQuery</span>
         </div>
         <nav class="hidden items-center gap-8 text-sm text-slate-400 md:flex">
-          <a href="#features" class="transition hover:text-white">产品能力</a>
-          <a href="#workflow" class="transition hover:text-white">工作流程</a>
-          <a href="#start" class="transition hover:text-white">快速开始</a>
+          <a href="#features" class="transition hover:text-white" @click.prevent="scrollToId('features')">产品能力</a>
+          <a href="#workflow" class="transition hover:text-white" @click.prevent="scrollToId('workflow')">工作流程</a>
+          <a href="#start" class="transition hover:text-white" @click.prevent="scrollToId('start')">快速开始</a>
         </nav>
         <button
           class="rounded-lg border border-sky-500/40 bg-sky-500/10 px-4 py-1.5 text-sm font-medium text-sky-400 transition hover:bg-sky-500/20"
@@ -48,6 +48,7 @@
           <a
             href="#features"
             class="rounded-xl border border-white/10 px-8 py-3.5 text-base font-medium text-slate-300 transition hover:border-white/25 hover:text-white"
+            @click.prevent="scrollToId('features')"
           >
             了解更多
           </a>
@@ -134,6 +135,15 @@ const steps = [
   { title: '自动改写路由', desc: '解析 WHERE 条件定位目标物理分片' },
   { title: '结果归并返回', desc: '多分片结果自动合并、排序与分页' }
 ];
+
+/**
+ * 平滑滚动到页面锚点区块
+ * 说明：开发环境是 hash 路由，直接用 href="#features" 会被当成路由地址，
+ * 因此统一用 JS 滚动，两种路由模式下行为一致。
+ */
+function scrollToId(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
 
 /** 立即使用：已登录进工作台，未登录去登录页 */
 function handleStart() {

@@ -55,7 +55,11 @@
           <el-input v-model="form.name" :disabled="isEdit" />
         </el-form-item>
         <el-form-item label="连接 URL" prop="url">
-          <el-input v-model="form.url" />
+          <el-input v-model="form.url" placeholder="jdbc:mysql://host:3306/db_name" />
+          <div class="url-tip">
+            <span class="url-tip-main">IP 和端口需要公网可访问，平台需主动连接你的数据库</span>
+            <span v-if="urlHostPort" class="url-tip-host">解析地址：{{ urlHostPort }}</span>
+          </div>
         </el-form-item>
         <el-form-item label="用户名" prop="username">
           <el-input v-model="form.username" />
@@ -82,8 +86,16 @@
       </el-form>
       <template #footer>
         <span class="dialog-footer">
-          <el-button @click="dialogVisible = false">取消</el-button>
-          <el-button type="primary" @click="handleSave" :loading="saving">保存</el-button>
+          <span class="footer-left">
+            <el-button :loading="dialogTesting" @click="handleDialogTest">测试连接</el-button>
+            <span v-if="testResult" class="test-result" :class="testResult.success ? 'ok' : 'fail'">
+              {{ testResult.message }}<template v-if="testResult.elapsedMs">（{{ testResult.elapsedMs }}ms）</template>
+            </span>
+          </span>
+          <span class="footer-right">
+            <el-button @click="dialogVisible = false">取消</el-button>
+            <el-button type="primary" @click="handleSave" :loading="saving">保存</el-button>
+          </span>
         </span>
       </template>
     </el-dialog>
@@ -95,7 +107,7 @@ import { ref, reactive, computed, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import dataSourceApi from '@/api/datasource';
-import type { DataSource } from '@/types';
+import type { ConnectionTestResult, DataSource } from '@/types';
 
 const router = useRouter();
 
@@ -110,8 +122,11 @@ const isEdit = ref<boolean>(false);
 const saving = ref<boolean>(false);
 const formRef = ref<FormInstance>();
 const passwordVisible = ref<boolean>(false);
-// 正在检测连接的数据源 ID
+// 正在检测连接的数据源 ID（列表行内测试）
 const testingId = ref<number | null>(null);
+// 弹窗内「测试连接」的加载态与结果
+const dialogTesting = ref<boolean>(false);
+const testResult = ref<ConnectionTestResult | null>(null);
 
 // 密码仅在新增时必填；编辑时留空表示不修改
 const formRules = computed<FormRules>(() => ({
@@ -134,6 +149,19 @@ const form = reactive<DataSource>({
   driverClassName: 'com.mysql.cj.jdbc.Driver',
   maximumPoolSize: 10,
   minimumIdle: 5
+});
+
+// 从 JDBC URL 解析出 host:port，便于用户确认是否为可访问的公网地址
+const urlHostPort = computed(() => {
+  const url = (form.url || '').trim();
+  const matched = url.match(/^jdbc:[^:]+:\/\/([^/?#]+)/i);
+  if (!matched) {
+    return '';
+  }
+  // 形如 user:pass@host:port，取 @ 之后的部分
+  const authority = matched[1];
+  const atIndex = authority.lastIndexOf('@');
+  return atIndex >= 0 ? authority.slice(atIndex + 1) : authority;
 });
 
 // 加载数据源列表
@@ -160,6 +188,7 @@ const handleAdd = () => {
   dialogTitle.value = '新增数据源';
   isEdit.value = false;
   resetForm();
+  testResult.value = null;
   dialogVisible.value = true;
 };
 
@@ -169,7 +198,63 @@ const handleEdit = (row: DataSource) => {
   Object.assign(form, row);
   // 服务端不返回密码，编辑时留空表示保持原密码
   form.password = '';
+  testResult.value = null;
   dialogVisible.value = true;
+};
+
+// 弹窗内测试连接：直接用表单里的配置临时连一次（数据源可尚未保存）
+const handleDialogTest = async () => {
+  if (!formRef.value) return;
+
+  // 只校验连接相关字段，避免其他字段未填就无法测试
+  const fields = isEdit.value
+    ? ['url', 'username', 'driverClassName']
+    : ['url', 'username', 'password', 'driverClassName'];
+  try {
+    const valid = await formRef.value.validateField(fields);
+    if (!valid) {
+      ElMessage.warning('请先填写完整的连接信息');
+      return;
+    }
+  } catch {
+    ElMessage.warning('请先填写完整的连接信息');
+    return;
+  }
+
+  dialogTesting.value = true;
+  testResult.value = null;
+  try {
+    const payload: DataSource = {
+      name: form.name,
+      url: form.url,
+      username: form.username,
+      driverClassName: form.driverClassName
+    };
+    // 编辑场景带 id：密码留空时后端回退使用库中已保存的密码
+    if (isEdit.value) {
+      payload.id = form.id;
+    }
+    if (form.password) {
+      payload.password = form.password;
+    }
+
+    const response = await dataSourceApi.testConnectionByConfig(payload);
+    if (response.code === 200 && response.data) {
+      testResult.value = response.data;
+      if (response.data.success) {
+        ElMessage.success(`连接成功（${response.data.elapsedMs ?? 0}ms）`);
+      } else {
+        ElMessage.error(response.data.message || '连接失败');
+      }
+    } else {
+      ElMessage.error(response.message || '连接测试失败');
+    }
+  } catch (error: any) {
+    console.error('Error testing connection:', error);
+    ElMessage.error(error.response?.data?.message || '连接测试失败');
+  } finally {
+    dialogTesting.value = false;
+  }
 };
 
 const handleSave = async () => {
@@ -320,8 +405,46 @@ onMounted(() => {
 
 .dialog-footer {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
   gap: 10px;
+}
+
+.footer-left,
+.footer-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.test-result {
+  font-size: 13px;
+}
+
+.test-result.ok {
+  color: #67c23a;
+}
+
+.test-result.fail {
+  color: #f56c6c;
+}
+
+/* 连接 URL 下方的公网可访问提示 */
+.url-tip {
+  width: 100%;
+  margin-top: 4px;
+  line-height: 1.6;
+  font-size: 12px;
+  color: #909399;
+}
+
+.url-tip-main {
+  display: block;
+}
+
+.url-tip-host {
+  display: block;
+  color: #409eff;
 }
 
 .url-text {

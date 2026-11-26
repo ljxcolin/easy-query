@@ -70,7 +70,7 @@ easy-query/
     └── src/
         ├── views/                   # Home / DataSource / DataSourceDetail / ShardingRule / SqlQuery
         ├── api/                     # request.ts（唯一 axios 实例）+ 各资源封装
-        ├── router/index.ts          # hash 路由
+        ├── router/index.ts          # history 路由（需服务端 SPA 回退）
         └── types/index.ts           # 与后端 DTO 对齐的 TS 类型
 ```
 
@@ -168,7 +168,10 @@ npm run type-check   # vue-tsc，改 TS 后必跑
 17. HTTP 只走 `src/api/request.ts` 的 axios 实例（baseURL 取 `VITE_API_BASE_URL`），**禁止组件内直接 import axios**。
 18. 类型集中在 `src/types/index.ts`，后端 DTO 变了同步改这里。
 19. 组件用 `<script setup lang="ts">` + Composition API；UI 用 Element Plus，SQL 编辑用 Monaco。
-20. 路由保持 `createWebHashHistory`（静态部署无需 rewrite 配置），不要改成 history 模式。
+20. 路由按环境分流：`history: import.meta.env.DEV ? createWebHashHistory() : createWebHistory()`。
+    开发用 hash（免配置），生产用 history（URL 不带 `/#/`，部署需 `try_files` 回退，见 `docs/deploy/nginx.conf`）。
+    ⚠️ 凡是要「记录当前地址并跳登录页」的逻辑，一律走 `src/utils/routerMode.ts` 的
+    `currentPath()` / `buildLoginUrl()`，不要自己拼 `location.hash` 或 `pathname`。
 
 ### 7.6 通用
 

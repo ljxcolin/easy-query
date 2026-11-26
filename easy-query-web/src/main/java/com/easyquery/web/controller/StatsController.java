@@ -37,8 +37,7 @@ public class StatsController extends BaseController {
      */
     @GetMapping("/summary")
     public Response<Map<String, Long>> summary() {
-        LoginUser loginUser = UserContext.get();
-        Long userId = loginUser == null ? null : loginUser.userId();
+        Long userId = currentUserId();
 
         Map<String, Long> data = new HashMap<>();
         data.put("dataSourceCount", dataSourceService.countByUserId(userId));

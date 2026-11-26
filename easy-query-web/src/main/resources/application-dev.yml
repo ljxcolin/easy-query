@@ -15,6 +15,10 @@ spring:
     url: jdbc:mysql://106.53.31.177:3306/easyquery?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
     username: esq
     password: K7#mP9wQ&vB2
+    hikari:
+      max-lifetime: 1800000
+      idle-timeout: 60000
+      keepalive-time: 30000
 
   jpa:
     hibernate:

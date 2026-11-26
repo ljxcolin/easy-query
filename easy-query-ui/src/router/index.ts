@@ -1,4 +1,4 @@
-import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router';
+import { createRouter, createWebHistory, createWebHashHistory, type RouteRecordRaw } from 'vue-router';
 import Landing from '../views/Landing.vue';
 import Login from '../views/Login.vue';
 import Home from '../views/Home.vue';
@@ -46,12 +46,29 @@ const routes: RouteRecordRaw[] = [
     path: '/console/sql-query',
     name: 'SqlQuery',
     component: SqlQuery
+  },
+  {
+    // history 模式下的兜底：未匹配路径回到项目介绍页
+    path: '/:pathMatch(.*)*',
+    redirect: '/'
   }
 ];
 
 const router = createRouter({
-  history: createWebHashHistory(),
-  routes
+  // 开发环境用 hash 模式（任意静态服务器 / 直开 dev 都能跑，无需回退配置）；
+  // 生产环境用 history 模式（URL 不带 /#/，部署需配 SPA 回退，见 docs/deploy/nginx.conf）
+  history: import.meta.env.DEV ? createWebHashHistory() : createWebHistory(import.meta.env.BASE_URL),
+  routes,
+  // 路由切换回到顶部；带 #锚点 时平滑滚动到对应区块（项目介绍页用得到）
+  scrollBehavior(to, _from, savedPosition) {
+    if (to.hash) {
+      return { el: to.hash, behavior: 'smooth' };
+    }
+    if (savedPosition) {
+      return savedPosition;
+    }
+    return { top: 0 };
+  }
 });
 
 // 路由守卫：工作台页面必须登录，未登录重定向到登录页

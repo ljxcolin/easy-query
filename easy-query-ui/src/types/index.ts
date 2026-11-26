@@ -29,6 +29,13 @@ export interface DataSource {
   updatedTime?: string;
 }
 
+// 连接测试结果（未保存配置的连接测试）
+export interface ConnectionTestResult {
+  success: boolean;
+  message: string;
+  elapsedMs?: number;
+}
+
 // 分片策略实体
 export interface ShardingStrategy {
   // HASH 策略字段

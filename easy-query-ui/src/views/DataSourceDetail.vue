@@ -69,7 +69,11 @@
     <el-dialog v-model="editDialogVisible" :title="'编辑数据源：' + dataSource.name" width="600px">
       <el-form :model="editForm" label-width="120px">
         <el-form-item label="连接 URL">
-          <el-input v-model="editForm.url" />
+          <el-input v-model="editForm.url" placeholder="jdbc:mysql://host:3306/db_name" />
+          <div class="url-tip">
+            <span class="url-tip-main">IP 和端口需要公网可访问，平台需主动连接你的数据库</span>
+            <span v-if="editUrlHostPort" class="url-tip-host">解析地址：{{ editUrlHostPort }}</span>
+          </div>
         </el-form-item>
         <el-form-item label="用户名">
           <el-input v-model="editForm.username" />
@@ -183,7 +187,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus } from '@element-plus/icons-vue';
@@ -224,6 +228,18 @@ const editForm = reactive<DataSource>({
   driverClassName: '',
   maximumPoolSize: 0,
   minimumIdle: 0
+});
+
+// 从 JDBC URL 解析 host:port，提示用户确认公网可达
+const editUrlHostPort = computed(() => {
+  const url = (editForm.url || '').trim();
+  const matched = url.match(/^jdbc:[^:]+:\/\/([^/?#]+)/i);
+  if (!matched) {
+    return '';
+  }
+  const authority = matched[1];
+  const atIndex = authority.lastIndexOf('@');
+  return atIndex >= 0 ? authority.slice(atIndex + 1) : authority;
 });
 
 // 分片规则对话框
@@ -666,6 +682,24 @@ onMounted(() => {
 .detail-text {
   color: #606266;
   word-break: break-all;
+}
+
+/* 连接 URL 下方的公网可访问提示 */
+.url-tip {
+  width: 100%;
+  margin-top: 4px;
+  line-height: 1.6;
+  font-size: 12px;
+  color: #909399;
+}
+
+.url-tip-main {
+  display: block;
+}
+
+.url-tip-host {
+  display: block;
+  color: #409eff;
 }
 
 .dialog-footer {

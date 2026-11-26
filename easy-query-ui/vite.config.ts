@@ -12,6 +12,8 @@ export default defineConfig(({ mode }): UserConfig => {
   const env = loadEnv(mode, process.cwd(), '')
 
   return {
+    // SPA 模式：dev / preview 下对未知路径回退到 index.html，配合 history 路由
+    appType: 'spa',
     plugins: [
       vue(),
       tailwindcss(),

@@ -2,6 +2,7 @@ import axios, { AxiosInstance } from 'axios';
 import type { Response } from '../types';
 import { getToken, clearLogin } from '../utils/auth';
 import { clearUser } from '../stores/user';
+import { currentPath, buildLoginUrl } from '../utils/routerMode';
 
 const request: AxiosInstance = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
@@ -33,9 +34,10 @@ request.interceptors.response.use(
     if (body && body.code === 401) {
       clearLogin();
       clearUser();
-      const current = window.location.hash.slice(1) || '/';
+      // 兼容两种路由模式（开发 hash / 生产 history），登录后原样回跳
+      const current = currentPath();
       if (!current.startsWith('/login')) {
-        window.location.hash = `#/login?redirect=${encodeURIComponent(current)}`;
+        window.location.href = buildLoginUrl(current);
       }
     }
     return response.data;

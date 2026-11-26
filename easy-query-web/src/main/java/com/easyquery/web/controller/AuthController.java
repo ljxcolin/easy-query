@@ -31,7 +31,7 @@ public class AuthController extends BaseController {
      * 发送短信验证码
      * ⚠️ 模拟实现：响应中直接返回验证码，接入真实短信后必须移除 code 字段
      *
-     * @param phone 手机号
+     * @param body 手机号
      * @return 验证码
      */
     @PostMapping("/send-code")

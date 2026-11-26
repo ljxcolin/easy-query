@@ -4,12 +4,15 @@ import com.easyquery.core.model.DataSourceEntry;
 import com.easyquery.web.auth.LoginUser;
 import com.easyquery.web.auth.UserContext;
 import com.easyquery.web.dto.DataSourceRequest;
+import com.easyquery.web.dto.DataSourceTestRequest;
 import com.easyquery.web.entity.DataSourceEntity;
 import com.easyquery.web.enums.ConnectionStatus;
 import com.easyquery.web.model.Response;
 import com.easyquery.web.service.DataSourceConnectionStatusService;
+import com.easyquery.web.service.DataSourceConnectionTestService;
 import com.easyquery.web.service.DataSourceService;
 import com.easyquery.web.loader.DataSourceLoader;
+import com.easyquery.web.vo.ConnectionTestResult;
 import com.easyquery.web.vo.DataSourceVO;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,14 +36,8 @@ public class DataSourceController extends BaseController {
     @Autowired
     private DataSourceConnectionStatusService connectionStatusService;
 
-    /**
-     * 获取当前登录用户 ID
-     * @return 用户 ID
-     */
-    private Long currentUserId() {
-        LoginUser loginUser = UserContext.get();
-        return loginUser == null ? null : loginUser.userId();
-    }
+    @Autowired
+    private DataSourceConnectionTestService connectionTestService;
 
     /**
      * 判断数据源是否属于当前用户
@@ -126,11 +123,12 @@ public class DataSourceController extends BaseController {
         // 保存到数据库
         DataSourceEntity saved = dataSourceService.save(entity);
 
-        // 动态加载到运行时环境
+        // 动态加载到运行时环境：失败不影响数据源入库，仅记录日志
+        // （加载失败通常是数据库暂时连不上，后续会自动重试，不应让新增接口报错）
         try {
             dataSourceLoader.addDataSource(saved);
         } catch (Exception e) {
-            return Response.error(500, "数据源创建成功但加载失败：" + e.getMessage());
+            logger.error("数据源 [{}] 保存成功但动态加载失败，将在连接状态检测中体现", saved.getName(), e);
         }
 
         // 刷新连接状态
@@ -197,6 +195,28 @@ public class DataSourceController extends BaseController {
         dataSourceService.deleteById(id);
 
         return Response.success(null);
+    }
+
+    /**
+     * 用表单配置测试连接（数据源可能尚未保存）
+     * <p>
+     * 与 {@code /{id}/test-connection} 的区别：此接口不依赖运行时已加载的数据源，
+     * 直接用请求体里的 URL / 账号 / 密码临时连一次，用于新增、编辑弹窗里的「测试连接」。
+     * </p>
+     */
+    @PostMapping("/test-connection")
+    public Response<ConnectionTestResult> testConnection(@RequestBody DataSourceTestRequest request) {
+        if (request == null) {
+            return Response.error(400, "测试参数不能为空");
+        }
+        // 编辑场景需要校验归属，避免拿别人的数据源 ID 回退读取其密码
+        if (request.getId() != null) {
+            DataSourceEntity existing = dataSourceService.findById(request.getId());
+            if (existing == null || !isOwner(existing)) {
+                return Response.error(404, "数据源不存在");
+            }
+        }
+        return Response.success(connectionTestService.test(request, currentUserId()));
     }
 
     /**

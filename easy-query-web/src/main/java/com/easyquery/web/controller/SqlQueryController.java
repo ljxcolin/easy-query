@@ -33,14 +33,7 @@ public class SqlQueryController extends BaseController {
     @Autowired
     private DataSourceLoader dataSourceLoader;
 
-    /**
-     * 获取当前登录用户 ID
-     * @return 用户 ID
-     */
-    private Long currentUserId() {
-        LoginUser loginUser = UserContext.get();
-        return loginUser == null ? null : loginUser.userId();
-    }
+
 
     /**
      * 判断 SQL 查询是否属于当前用户
