@@ -37,6 +37,18 @@ class ShardingStrategyTest {
     private static final List<String> YEAR_TABLES = Arrays.asList(
             "t_order_2022", "t_order_2023", "t_order_2024", "t_order_0", "t_order_item");
 
+    private static final List<String> MONTH_TABLES = Arrays.asList(
+            "t_order_01", "t_order_03", "t_order_05", "t_order_11", "t_order_12",
+            "t_order_0", "t_order_13", "t_order_2024", "t_order_item");
+
+    private static final List<String> DAY_TABLES = Arrays.asList(
+            "t_order_01", "t_order_05", "t_order_15", "t_order_31",
+            "t_order_0", "t_order_32", "t_order_2024", "t_order_item");
+
+    private static final List<String> YEAR_MONTH_TABLES = Arrays.asList(
+            "t_order_202401", "t_order_202402", "t_order_202412", "t_order_202413",
+            "t_order_2024", "t_order_item");
+
     @Test
     @DisplayName("RANGE：只看逻辑表同前缀、纯数字后缀的物理表，且按数值排序")
     void rangeShouldFilterAvailableTables() {
@@ -154,11 +166,124 @@ class ShardingStrategyTest {
     }
 
     @Test
+    @DisplayName("MONTH：只收 1~12 的后缀（含补零写法），0/13/年份表都不算")
+    void monthShouldFilterAvailableTables() {
+        ShardingRuleConfig config = timeRule("t_order", "MONTH");
+
+        strategy("MONTH").setAvailableTables(config, MONTH_TABLES);
+
+        assertEquals(Arrays.asList("t_order_01", "t_order_03", "t_order_05", "t_order_11", "t_order_12"),
+                config.getAvailableTableNames());
+    }
+
+    @Test
+    @DisplayName("MONTH：日期文本/日期类型/月份数字都能定位到月份分片")
+    void monthShouldRouteByVariousValues() {
+        ShardingStrategy strategy = strategy("MONTH");
+        ShardingRuleConfig config = timeRule("t_order", "MONTH");
+        strategy.setAvailableTables(config, MONTH_TABLES);
+
+        assertEquals(List.of("03"), strategy.doSharding(config, condition(ConditionType.EQUALS, "2024-03-15")));
+        assertEquals(List.of("03"), strategy.doSharding(config, condition(ConditionType.EQUALS, "2024/03")));
+        assertEquals(List.of("05"), strategy.doSharding(config,
+                condition(ConditionType.EQUALS, LocalDate.of(2024, 5, 1))));
+        assertEquals(List.of("11"), strategy.doSharding(config, condition(ConditionType.EQUALS, 11L)));
+        assertEquals(List.of("11"), strategy.doSharding(config, condition(ConditionType.EQUALS, 202411)));
+        // 只有年份无法确定月份，退化为全部分片
+        assertEquals(Arrays.asList("01", "03", "05", "11", "12"),
+                strategy.doSharding(config, condition(ConditionType.EQUALS, "2024")));
+    }
+
+    @Test
+    @DisplayName("MONTH：区间条件按月收窄，多条件求交")
+    void monthShouldRouteByRange() {
+        ShardingStrategy strategy = strategy("MONTH");
+        ShardingRuleConfig config = timeRule("t_order", "MONTH");
+        strategy.setAvailableTables(config, MONTH_TABLES);
+
+        assertEquals(List.of("01", "03", "05"),
+                strategy.doSharding(config, condition(ConditionType.LESS_THAN, "2024-06-01")));
+        assertEquals(List.of("03", "05"),
+                strategy.doSharding(config,
+                        condition(ConditionType.BETWEEN, Arrays.asList("2024-02-01", "2024-06-30"))));
+        assertEquals(List.of("05"),
+                strategy.doSharding(config,
+                        condition(ConditionType.IN, Arrays.asList("2024-05-01", "2024-09-01"))));
+
+        List<SqlCondition> andConditions = new ArrayList<>();
+        andConditions.add(new SqlCondition("create_time", ConditionType.GREATER_THAN_OR_EQUAL, "2024-03-01"));
+        andConditions.add(new SqlCondition("create_time", ConditionType.LESS_THAN_OR_EQUAL, "2024-05-31"));
+        assertEquals(List.of("03", "05"), strategy.doSharding(config, andConditions));
+    }
+
+    @Test
+    @DisplayName("DAY：只收 1~31 的后缀，0/32/年份表都不算")
+    void dayShouldFilterAvailableTables() {
+        ShardingRuleConfig config = timeRule("t_order", "DAY");
+
+        strategy("DAY").setAvailableTables(config, DAY_TABLES);
+
+        assertEquals(Arrays.asList("t_order_01", "t_order_05", "t_order_15", "t_order_31"),
+                config.getAvailableTableNames());
+    }
+
+    @Test
+    @DisplayName("DAY：日期文本/日数字命中分片，只有年月时退化为全部分片")
+    void dayShouldRouteByVariousValues() {
+        ShardingStrategy strategy = strategy("DAY");
+        ShardingRuleConfig config = timeRule("t_order", "DAY");
+        strategy.setAvailableTables(config, DAY_TABLES);
+
+        assertEquals(List.of("15"), strategy.doSharding(config, condition(ConditionType.EQUALS, "2024-03-15")));
+        assertEquals(List.of("05"), strategy.doSharding(config, condition(ConditionType.EQUALS, "2024-03-05 10:30:00")));
+        assertEquals(List.of("31"), strategy.doSharding(config, condition(ConditionType.EQUALS, 31L)));
+        assertEquals(List.of("15"), strategy.doSharding(config, condition(ConditionType.EQUALS, 20240315)));
+        assertEquals(Arrays.asList("01", "05", "15", "31"),
+                strategy.doSharding(config, condition(ConditionType.EQUALS, "2024-03")));
+
+        assertEquals(List.of("01", "05"),
+                strategy.doSharding(config,
+                        condition(ConditionType.BETWEEN, Arrays.asList("2024-03-01", "2024-03-10"))));
+    }
+
+    @Test
+    @DisplayName("YEAR_MONTH：只收 yyyyMM（1900~2999 + 合法月份）后缀")
+    void yearMonthShouldFilterAvailableTables() {
+        ShardingRuleConfig config = timeRule("t_order", "YEAR_MONTH");
+
+        strategy("YEAR_MONTH").setAvailableTables(config, YEAR_MONTH_TABLES);
+
+        assertEquals(Arrays.asList("t_order_202401", "t_order_202402", "t_order_202412"),
+                config.getAvailableTableNames());
+    }
+
+    @Test
+    @DisplayName("YEAR_MONTH：日期文本/yyyyMM 数字命中分片，比较条件按月递增收窄")
+    void yearMonthShouldRouteByVariousValues() {
+        ShardingStrategy strategy = strategy("YEAR_MONTH");
+        ShardingRuleConfig config = timeRule("t_order", "YEAR_MONTH");
+        strategy.setAvailableTables(config, YEAR_MONTH_TABLES);
+
+        assertEquals(List.of("202402"), strategy.doSharding(config, condition(ConditionType.EQUALS, "2024-02-29")));
+        assertEquals(List.of("202402"), strategy.doSharding(config, condition(ConditionType.EQUALS, 202402)));
+        assertEquals(List.of("202412"), strategy.doSharding(config,
+                condition(ConditionType.EQUALS, LocalDate.of(2024, 12, 31))));
+        assertEquals(List.of("202401", "202402"),
+                strategy.doSharding(config, condition(ConditionType.LESS_THAN, "2024-03-01")));
+        assertEquals(List.of("202401", "202412"),
+                strategy.doSharding(config,
+                        condition(ConditionType.IN, Arrays.asList("2024-01-15", "2024-12-01"))));
+        // 只有年份无法确定月份，退化为全部分片
+        assertEquals(Arrays.asList("202401", "202402", "202412"),
+                strategy.doSharding(config, condition(ConditionType.EQUALS, "2024")));
+    }
+
+    @Test
     @DisplayName("refresh：单条规则异常不影响整个数据源加载")
     void refreshShouldIsolateBrokenRules() {
         ShardingRuleConfig rangeRule = rangeRule("t_order", 0, 1000, 0);
         ShardingRuleConfig unsupported = yearRule("t_log");
-        unsupported.setStrategyType("MONTH");
+        unsupported.setStrategyType("UNKNOWN");
         ShardingRuleConfig missingStep = rangeRule("t_user", 0, null, 0);
 
         List<ShardingRuleConfig> rules = new ArrayList<>(Arrays.asList(rangeRule, unsupported, missingStep));
@@ -215,6 +340,15 @@ class ShardingStrategyTest {
         config.setTableName(tableName);
         config.setShardingColumn("create_time");
         config.setStrategyType("YEAR");
+        config.setStrategyConfig(new StrategyConfig());
+        return config;
+    }
+
+    private static ShardingRuleConfig timeRule(String tableName, String strategyType) {
+        ShardingRuleConfig config = new ShardingRuleConfig();
+        config.setTableName(tableName);
+        config.setShardingColumn("create_time");
+        config.setStrategyType(strategyType);
         config.setStrategyConfig(new StrategyConfig());
         return config;
     }

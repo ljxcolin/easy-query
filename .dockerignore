@@ -1,0 +1,21 @@
+# 构建镜像时不需要的东西：体积大、且会覆盖容器内重新构建的产物
+.git
+.gitignore
+.idea
+.workbuddy
+
+# 本地产物
+**/target
+**/node_modules
+easy-query-ui/dist
+.screenshots
+
+# 文档与样例
+docs
+*.md
+!README.md
+
+# 本地环境变量（凭证绝不进镜像）
+.env
+.env.*
+!.env.example

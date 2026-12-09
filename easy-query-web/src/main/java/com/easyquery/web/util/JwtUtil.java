@@ -24,13 +24,25 @@ public class JwtUtil {
 
     private static final Logger logger = LoggerFactory.getLogger(JwtUtil.class);
 
+    /** HS256 要求的最小密钥字节数（32 字节 = 256 位） */
+    private static final int MIN_SECRET_BYTES = 32;
+
     private final SecretKey secretKey;
 
     private final long expireMillis;
 
-    public JwtUtil(@Value("${easyquery.jwt.secret}") String secret,
+    public JwtUtil(@Value("${easyquery.jwt.secret:}") String secret,
                    @Value("${easyquery.jwt.expire-minutes:10080}") long expireMinutes) {
-        this.secretKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("未配置 JWT 密钥：请通过环境变量 ESQ_JWT_SECRET 注入至少 "
+                    + MIN_SECRET_BYTES + " 个字符的密钥");
+        }
+        byte[] secretBytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (secretBytes.length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException("JWT 密钥过短：HS256 要求至少 " + MIN_SECRET_BYTES
+                    + " 字节，当前 " + secretBytes.length + " 字节，请检查环境变量 ESQ_JWT_SECRET");
+        }
+        this.secretKey = Keys.hmacShaKeyFor(secretBytes);
         this.expireMillis = expireMinutes * 60 * 1000;
     }
 

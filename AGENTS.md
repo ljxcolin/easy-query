@@ -8,14 +8,16 @@
 
 ## 1. 项目定位
 
-easy-query 是一个 **Java 21 + Spring Boot 3 的分库分表查询平台**，不是一个纯 jar 工具库：
+easy-query 是一个 **Java 21 + Spring Boot 3 的分片查询工具**，不是分片中间件、也不是纯 jar 工具库：
 
+- **定位：透明分片查询**。SQL 能被安全改写就走物理分片，改不了就回落到原始 SQL 交给数据库，
+  让用户"不用改代码、不用换驱动也能跨片查"，而不是像中间件那样介入并接管全部读写；
 - 数据源与分片规则以**数据库表**（`data_source` / `sharding_rule`）为唯一事实来源；
 - 启动时由 `DataSourceLoader` 装配成内存态，运行期增删改**即时生效，无需重启**；
 - 对外是 REST API + Vue 管理台，本质是一个「带透明分片能力的 Web SQL 客户端」。
 
-**已实现**：HASH / RANGE / YEAR 三种分片策略 + SELECT 改写（多分片拼 `UNION ALL`）。
-**仍是骨架**：MONTH / DAY / YEAR_MONTH 策略、分布式事务、监控，见 §9。
+**已实现**：HASH / RANGE / YEAR / YEAR_MONTH / MONTH / DAY 六种分片策略 + SELECT 改写（多分片拼 `UNION ALL`）。
+**仍是骨架**：分布式事务、监控，见 §9。
 
 ---
 
@@ -42,9 +44,13 @@ easy-query 是一个 **Java 21 + Spring Boot 3 的分库分表查询平台**，�
 easy-query/
 ├── pom.xml                          # 父 POM：JDK 21、依赖版本、模块聚合
 ├── AGENTS.md                        # 本文件
+├── docker-compose.yml               # 一键启动：mysql + backend + ui
+├── docker/                          # Dockerfile.backend / Dockerfile.ui / nginx.conf / mysql/init/
 ├── docs/
+│   ├── CONFIGURATION.md             # 环境变量表与注入方式（凭证一律外部注入）
 │   ├── EASYQUERY_USAGE.md           # 使用说明（API 已过时，见 §9）
 │   ├── easy_query_sharding_plan.md  # 早期实现计划
+│   ├── images/                      # README 界面截图
 │   └── sql/                         # easy-query.sql=元数据库；db0/db1.sql=分片库样例
 ├── easy-query-core/                 # 核心库，框架无关
 │   └── src/main/java/com/easyquery/core/
@@ -84,10 +90,10 @@ easy-query/
 | **DataSourceEntry** | 运行时唯一单元：`Map<Long, DataSourceEntry>`，key 是**数据源 ID**。内含 `DataSourceConfig`、`DatabaseAdapter`、`List<ShardingRuleConfig>`（已填充 `availableTableNames`）、`tables` |
 | **规则匹配** | 同一数据源内按**逻辑表名精确匹配**，大小写敏感；一个数据源可挂多条规则 |
 | **分片结果** | 策略返回的是**后缀列表**（如 `["1","2"]`），不是完整表名 |
-| **后缀数值** | RANGE/YEAR 把分片键统一换算成「后缀数值」再与可用表比对：RANGE = `floor((v-rangeStart)/rangeStep)+shardingStart`，YEAR = 年份 |
+| **后缀数值** | 时间/范围类策略把分片键统一换算成「后缀数值」再与可用表比对：RANGE = `floor((v-rangeStart)/rangeStep)+shardingStart`，YEAR = `yyyy`，MONTH = `M`，DAY = `d`，YEAR_MONTH = `yyyyMM` |
 | **策略实例** | `ShardingStrategyFactory` 用静态 `Map.of` 持有**单例**，所有数据源共用 → 策略必须无状态 |
 | **绑定表** | JOIN 右表也有规则且 `shardingColumn` 与主表相同 → 沿用主表后缀；否则右表不改写 |
-| **StrategyConfig** | HASH→`shardingCount`/`shardingStart`；RANGE→`rangeStart`/`rangeStep`；时间类→`padZero` |
+| **StrategyConfig** | HASH→`shardingCount`/`shardingStart`；RANGE→`rangeStart`/`rangeStep`；时间类→`padZero`（仅 UI 展示，路由以后缀实际宽度为准） |
 
 ---
 
@@ -109,9 +115,21 @@ POST /api/sql/query  {dataSourceId, sql}
 
 ⚠️ 分片键来自 **SQL 的 WHERE 条件**，不是请求参数。找不到分片条件时退化为「全部分片」。
 
+⚠️ **本项目是「带透明分片能力的查询工具」，不是分片中间件**：改写只是加速手段，不是执行前提。
+改写阶段发现无法保证正确性的写法，默认**回落执行用户提交的原始 SQL**（`RewriteOutcome.Status.FALLBACK`
+带上原因与建议，落 WARN 日志），而不是拒绝执行。只有在显式配置 `UnsupportedSqlPolicy.FAIL_FAST`
+时才会抛 `UnsupportedSqlException`。因此 `SqlParseResult.originalSql` 必须保存用户提交的原串，
+不能用 `statement.toString()`——重新序列化会改变空格/注释/占位符形式，回落就不是"原文"了。
+
 ---
 
 ## 6. 构建与运行
+
+**最省事的一条路（推荐给首次接触的人）**：`cp .env.example .env && docker compose up -d --build`，
+三个容器（mysql / backend / ui）自带元数据表、4 张分片表和 4000 行样例数据，
+前端在 http://localhost:8088，后端映射到 `127.0.0.1:18080`，MySQL 映射到 `127.0.0.1:3307`
+（刻意避开 8080/3306，防止和本机开发环境打架）。镜像定义在 `docker/Dockerfile.backend`
+与 `docker/Dockerfile.ui`，初始化脚本在 `docker/mysql/init/`（按文件名顺序执行，只在数据目录为空时生效）。
 
 ```bash
 # 前置：JDK 21、Maven 3.6+（无 wrapper，需自行安装）、Node 18+
@@ -127,7 +145,12 @@ npm run type-check   # vue-tsc，改 TS 后必跑
 
 数据库：先执行 `docs/sql/easy-query.sql` 建元数据库；分片库需自行创建 `user_0..user_N` 等物理表（`db0.sql`/`db1.sql` 只是单表空壳）。
 
+> ⚠️ 改 JPA 实体时必须同步 `docker/mysql/init/02-metadata.sh` 的建表语句与 seed ——
+> 那是 compose 首次启动时唯一会跑的 SQL，字段对不上会导致容器起来的后端读不到数据。
+
 > 本机事实：Java 21.0.9 ✓、Node 22 ✓、Maven **未安装**、`node_modules`/`target` 均不存在 → 首次构建会下载全部依赖。
+> `docs/images/*.png` 是 README 用的界面截图，由真实前端 + 拦截 `/api` 的 mock 渲染而来，不是手绘。
+
 
 ---
 
@@ -152,9 +175,22 @@ npm run type-check   # vue-tsc，改 TS 后必跑
 
 9. 只通过 JSqlParser 的 **AST** 改写，禁止对 SQL 字符串做 `replace`/拼接。
 10. 当前支持：`PlainSelect`、`SetOperationList`；WHERE 中 `AND`/括号/`=`/`IN`/`BETWEEN`/`!=`/`>`/`>=`/`<`/`<=`/`LIKE`/`IS [NOT] NULL`。
-    **不支持**（该条件被忽略，退化为全分片）：`OR`、子查询形式的 `IN`、表达式函数包裹的分片列。
-11. 改写必须保留 `?` 占位符语义，别把占位符替换成字面量。
-12. RANGE/YEAR 的比较类条件会**多扫边界分片**（如 `id > 1999` 仍带上 1999 所在分片）。这是有意取舍：改写后的 SQL 保留了原谓词，多扫不会多出数据，少扫才会漏数据。
+11. **多分片改写规则（语义正确性底线，改动前务必先读测试）**：
+    - 无聚合：各分支去掉 `ORDER BY`/`LIMIT`/`OFFSET`/`DISTINCT`，用派生表包裹 `UNION ALL`，
+      再在最外层统一施加——否则会生成 `... LIMIT 10 UNION ALL ... LIMIT 10` 这种既非法又错结果的分页；
+    - 有聚合（`COUNT`/`SUM`/`AVG`/`MIN`/`MAX` 或 `GROUP BY`/`HAVING`）：分支只做 `SELECT *` 取原始行，
+      由外层整体重算，绝不能"每片各算一遍再拼"；
+    - 派生表别名沿用原表名/别名（`FROM (...) t_order`），这样 `ORDER BY t.id` 在外层仍可解析。
+12. **无法保证正确性的写法默认回落原始 SQL**，绝不静默返回算错的结果，也不无故拒绝查询：
+    - 结果必错（即使全分片扫也错）→ 回落：`FROM` 为子查询、JOIN 右表分片列与主表不一致、
+      跨分片窗口函数、跨分片 `FOR UPDATE`、聚合 + 分片表 JOIN；
+    - 只能全分片、结果仍正确（`OR` 命中分片列、分片列上的子查询 `IN`）→ 由 `UnsupportedSqlPolicy`
+      决定：`PASS_THROUGH`（**默认**，回落原文）/ `SCAN_ALL_SHARDS`（告警后全分片改写）/ `FAIL_FAST`（抛异常）；
+    - 回落时 `RewriteOutcome` 必须带上 `reason` 与 `hint`，供界面提示"这条为什么没走分片"。
+13. 改写必须保留 `?` 占位符语义，别把占位符替换成字面量。
+14. RANGE/YEAR 的比较类条件会**多扫边界分片**（如 `id > 1999` 仍带上 1999 所在分片）。这是有意取舍：改写后的 SQL 保留了原谓词，多扫不会多出数据，少扫才会漏数据。
+15. JSqlParser 4.6 的两个坑：`Column.getName(false)` 会带限定名（`o.id`），取纯列名要用 `getColumnName()`；
+    `InExpression` 的子查询走 `getRightExpression()`，`getRightItemsList()` 此时为 `null`。
 
 ### 7.4 API
 
@@ -197,7 +233,7 @@ npm run type-check   # vue-tsc，改 TS 后必跑
 
 ## 9. 已知技术债 / 雷区（别当成「已实现」）
 
-1. **MONTH / DAY / YEAR_MONTH 未实现**：`StrategyType` 里有枚举，但 `ShardingStrategyFactory` 拿不到实现会返回 `null`。现在 refresh 会告警并跳过该规则（不再崩溃），查询命中这类规则时会明确报「无法从 Spring 容器获取分片策略」。新增策略请按 §7.2 的三件套补。
+1. **时间类策略的固有语义**：MONTH 只按月份数字路由（2024-03 与 2025-03 都落 `t_order_03`），DAY 只按日路由（跨月同日同表）；需要跨时间唯一定位请用 YEAR_MONTH（后缀 `yyyyMM`）。三者共用 `AbstractTimeShardingStrategy` 解析分片键，只拿到年份（如 `2024`）时无法确定月/日，会退化为全分片。
 2. **脚本与实体漂移**：脚本是 `sharding_strategy` + `data_source.status`；实体是 `@Table("sharding_rule")` 且**无** `status` 字段；`sql_query` 脚本缺 `data_source_id`。按脚本建库后需按实体校正。
 3. **文档滞后**：README / `EASYQUERY_USAGE.md` 仍写 `{dataSourceName, shardingKey, params}`，实际是 `{dataSourceId, sql}`。
 4. **参数未绑定**：`SqlExecutorService` 用 `PreparedStatement` 却从不 `setXxx`，只能跑内联字面量 SQL。
@@ -205,7 +241,10 @@ npm run type-check   # vue-tsc，改 TS 后必跑
 6. **并发**：`DataSourceLoader` 运行时向 `ArrayList` 增删规则，与查询线程无同步（宜改 `CopyOnWriteArrayList`）。
 7. **未接线**：`ResultHandler` 的 merge/sort/page/aggregation、`TransactionManager`、`MonitorManager`、`LogManager` 都没有真实调用方。
 8. **pom 杂物**：`easy-query-core/pom.xml` 末尾有多余字符（`</dependencies>s`），XML 合法但应清理。
-9. **测试**：已有 `ShardingStrategyTest`（HASH/RANGE/YEAR 路由 + refresh 隔离）与 `SelectSqlRewriterTest`（改写与 UNION 拼接），但本机无 Maven 无法直接 `mvn test`；`SelectSqlParseTest` 仍是打印型，无 CI 配置。
+9. **测试**：`ShardingStrategyTest`（HASH/RANGE/YEAR/MONTH/DAY/YEAR_MONTH 路由 + refresh 隔离）与
+   `SelectSqlRewriterTest`（46 个用例：路由、`ORDER BY`/`LIMIT`、聚合、`DISTINCT`、JOIN 绑定表、
+   回落各分支、`FAIL_FAST` 拒绝）已覆盖核心路径；本机无 Maven，`mvn test` 跑不了，可用 `javac` +
+   `junit-platform-launcher` 手工运行（JDK 21 + `~/.m2` 里已有依赖）。`SelectSqlParseTest` 仍是打印型，无 CI 配置。
 10. **RANGE/YEAR 的已知取舍**：比较条件会多扫边界分片（结果正确、多一次查询）；`t_order_2024` 这类 4 位后缀表也会被 RANGE 的 `\d+` 规则收进可用表，所以同一逻辑表不要同时配 RANGE 与 YEAR 规则。
 
 ---

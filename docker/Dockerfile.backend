@@ -1,0 +1,32 @@
+# 后端镜像：多阶段构建，产出可运行的 Spring Boot jar
+#
+# 本机无需安装 Maven —— 构建阶段在容器内完成。
+# 如需加速（国内网络），可把两个基础镜像换成自己的镜像源前缀。
+
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /build
+
+# 先只复制 POM：依赖层可独立缓存，改代码不必重下依赖
+COPY pom.xml .
+COPY easy-query-core/pom.xml easy-query-core/
+COPY easy-query-web/pom.xml easy-query-web/
+COPY easy-query-example/pom.xml easy-query-example/
+RUN mvn -B -q -pl easy-query-web -am -DskipTests dependency:go-offline || true
+
+# 再复制源码并打包
+COPY easy-query-core/src easy-query-core/src
+COPY easy-query-web/src easy-query-web/src
+RUN mvn -B -pl easy-query-web -am -DskipTests package
+
+FROM eclipse-temurin:21-jre
+WORKDIR /app
+
+ENV TZ=Asia/Shanghai \
+    JAVA_OPTS="-Xms256m -Xmx512m"
+
+COPY --from=build /build/easy-query-web/target/easy-query-web.jar /app/app.jar
+
+EXPOSE 8080
+
+# 用 sh -c 是为了让 JAVA_OPTS 里的多个参数正常展开
+ENTRYPOINT ["/bin/sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

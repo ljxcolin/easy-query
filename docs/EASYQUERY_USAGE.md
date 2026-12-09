@@ -326,7 +326,7 @@ String tableName = baseTableName + "_" + index;
 // user_id=1500 → t_order_1 ((1500-0)/1000 = 1)
 ```
 
-### 5.3 MONTH/DAY 策略
+### 5.3 MONTH 策略
 
 **配置示例**:
 ```json
@@ -337,11 +337,45 @@ String tableName = baseTableName + "_" + index;
 
 **计算逻辑**:
 ```java
-LocalDateTime time = (LocalDateTime) shardingKey;
-String suffix = padZero ? String.format("%02d", month) : String.valueOf(month);
-String tableName = baseTableName + "_" + suffix;
-// 2024-03 → t_order_03 (padZero=true)
+// 2024-03-15 → 月份 3 → t_order_03（padZero=true）/ t_order_3（padZero=false）
+int month = localDate.getMonthValue();
 ```
+物理表后缀即月份数字 `1` ~ `12`，补零与不补零两种写法都能识别（后缀以实际物理表为准）。
+
+### 5.4 DAY 策略
+
+**配置示例**:
+```json
+{
+  "padZero": true
+}
+```
+
+**计算逻辑**:
+```java
+// 2024-03-15 → 日 15 → t_order_15（padZero=true）/ t_order_15（padZero=false）
+int day = localDate.getDayOfMonth();
+```
+物理表后缀即日数字 `1` ~ `31`。
+
+### 5.5 YEAR_MONTH 策略
+
+**配置示例**:
+```json
+{}
+```
+
+**计算逻辑**:
+```java
+// 2024-03-15 → yyyyMM = 202403 → t_order_202403
+int suffix = localDate.getYear() * 100 + localDate.getMonthValue();
+```
+后缀天然按时间递增，`>`、`<`、`BETWEEN` 能精确收窄到月份区间。
+
+> MONTH / DAY / YEAR_MONTH 支持的分片键值：`LocalDate` / `LocalDateTime` /
+> `YearMonth` / `java.util.Date`、日期文本（`'2024-03'`、`'2024-03-15'`、
+> `'2024-03-15 10:30:00'` 等）、纯数字（`202403`、`20240315`、`20240315103000`、
+> 13 位毫秒时间戳）。只拿到年份（如 `2024`）时无法确定月/日，会退化为全分片扫描。
 
 ---
 

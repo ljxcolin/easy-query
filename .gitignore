@@ -23,8 +23,10 @@ Thumbs.db
 logs
 *.log
 
-# Environment variables
+# Environment variables（含凭证，禁止提交；模板 .env.example 需要提交）
 .env
+.env.*
+!.env.example
 .env.local
 .env.development.local
 .env.test.local

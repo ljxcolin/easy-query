@@ -1,0 +1,84 @@
+# EasyQuery 一键启动
+#
+#   cp .env.example .env     # 按需修改密码
+#   docker compose up -d
+#   open http://localhost:8088
+#
+# 三个服务：mysql（元数据库 + demo 分片库）、backend（Spring Boot）、ui（nginx + 静态站）
+
+name: easy-query
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: esq-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      # 元数据库与业务账号由官方镜像入口脚本自动创建并授权
+      MYSQL_DATABASE: easyquery
+      MYSQL_USER: ${ESQ_DB_USERNAME:-easyquery}
+      MYSQL_PASSWORD: ${ESQ_DB_PASSWORD:-easyquery}
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+08:00
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 仅在数据目录为空（首次启动）时按文件名顺序执行
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      # 只映射到回环地址，避免把演示库暴露到局域网
+      - "127.0.0.1:3307:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-root}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    container_name: esq-backend
+    restart: unless-stopped
+    environment:
+      # 复用 dev profile：其中的数据源配置全部是 ${ESQ_DB_*} 占位符
+      SPRING_PROFILES_ACTIVE: dev
+      ESQ_DB_HOST: mysql
+      ESQ_DB_PORT: "3306"
+      ESQ_DB_USERNAME: ${ESQ_DB_USERNAME:-easyquery}
+      ESQ_DB_PASSWORD: ${ESQ_DB_PASSWORD:-easyquery}
+      # 未设置时启动会直接失败并提示注入该变量（JwtUtil 的启动期校验）
+      ESQ_JWT_SECRET: ${ESQ_JWT_SECRET:-dev-only-secret-please-change-0123456789abcdef}
+      JAVA_OPTS: ${JAVA_OPTS:--Xms256m -Xmx512m}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      # jre 镜像里没有 curl/wget，用 bash 的 /dev/tcp 探端口
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/8080 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    ports:
+      # 只映射到回环地址；8080/3306 常被本机开发环境占用，这里避开
+      - "127.0.0.1:18080:8080"
+
+  ui:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.ui
+    container_name: esq-ui
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "8088:80"
+
+volumes:
+  mysql-data:

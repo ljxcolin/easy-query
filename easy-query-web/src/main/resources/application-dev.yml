@@ -9,12 +9,9 @@ spring:
   
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-#    url: jdbc:mysql://localhost:3306/easyquery?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
-#    username: root
-#    password: K7#mP9wQ&vB2
-    url: jdbc:mysql://106.53.31.177:3306/easyquery?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
-    username: esq
-    password: K7#mP9wQ&vB2
+    url: jdbc:mysql://${ESQ_DB_HOST:localhost}:${ESQ_DB_PORT:3306}/easyquery?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: ${ESQ_DB_USERNAME:root}
+    password: ${ESQ_DB_PASSWORD:1234567890}
     hikari:
       max-lifetime: 1800000
       idle-timeout: 60000
@@ -38,7 +35,7 @@ spring:
 easyquery:
   jwt:
     # HS256 签名密钥，生产环境必须更换并通过环境变量注入
-    secret: esq2x7Kd9Qw3rT5yUj8mNc1vBs6hGf0pL
+    secret: ${ESQ_JWT_SECRET:esq2x7Kd9Qw3rT5yUj8mNc1vBs6hGf0pL}
     # token 有效期（分钟），默认 7 天
     expire-minutes: 10080
   sharding:
